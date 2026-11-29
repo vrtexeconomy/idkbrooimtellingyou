@@ -874,6 +874,7 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
   .nav-actions { flex-wrap: wrap; }
 }
 </style>
+<link rel="stylesheet" href="/media.css">
 </head>
 
 <body>
@@ -1046,9 +1047,7 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
         </div>
       </section>
 
-      <div class="media-feed" id="mediaFeed">
-        <p style="color:var(--muted); text-align:center; padding:40px;">Loading posts...</p>
-      </div>
+      <div id="mediaStage"></div>
     </div>
 
   </main>
@@ -1113,8 +1112,9 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
         <label>Media Type</label>
         <select id="mediaType" required style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none; width: 100%; font-family: inherit; font-size: 0.95rem;">
           <option value="post">Post (Text + Optional Image)</option>
-          <option value="pic">Picture</option>
-          <option value="video">Video (YouTube / Direct Link)</option>
+          <option value="pic">Picture Post</option>
+          <option value="short">Short (vertical video)</option>
+          <option value="video">Video (long form)</option>
         </select>
       </div>
       <div class="form-group">
@@ -1126,8 +1126,13 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
         <textarea id="mediaDescription" rows="3" required style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none; resize: vertical;"></textarea>
       </div>
       <div class="form-group">
-        <label>Media URL (Optional for Post, Required for Pic/Video)</label>
-        <input type="url" id="mediaUrl" placeholder="https://example.com/image.jpg" style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none;">
+        <label>Media URL (optional for Post, required for others)</label>
+        <input type="url" id="mediaUrl" placeholder="https://example.com/video.mp4" style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none;">
+        <small style="color:var(--muted);">Shorts and Videos: a direct .mp4 / .webm link (gets our glass player) or a YouTube link.</small>
+      </div>
+      <div class="form-group">
+        <label>Thumbnail URL (optional, for Shorts and Videos)</label>
+        <input type="url" id="mediaThumb" placeholder="https://example.com/thumbnail.jpg" style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none;">
       </div>
       
       <button type="submit" class="btn btn-schedule" style="margin-top: 10px;">Publish Post</button>
@@ -1344,24 +1349,6 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
 </div>
 
 <!-- ========================================== -->
-<!-- COMMENTS MODAL                             -->
-<!-- ========================================== -->
-<div class="modal" id="commentsModal">
-  <div class="modal-backdrop" onclick="closeCommentsModal()"></div>
-  <div class="modal-card" style="width: min(500px, 95vw); text-align: left;">
-    <button class="modal-close" onclick="closeCommentsModal()">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-    </button>
-    <h3 style="margin-top:0; margin-bottom:16px; color:#fff;">Comments</h3>
-    <div class="comment-list" id="commentsList"></div>
-    <div style="display:flex; gap:8px;">
-      <input type="text" id="commentInput" placeholder="Add a comment..." style="flex:1; padding:12px; border-radius:100px; background:#023a56; border:1px solid rgba(255,255,255,.14); color:#fff; outline:none;">
-      <button class="btn btn-schedule" style="width:auto; padding:0 20px; margin-top:0;" onclick="submitComment()">Post</button>
-    </div>
-  </div>
-</div>
-
-<!-- ========================================== -->
 <!-- RSVP MODAL                                 -->
 <!-- ========================================== -->
 <div class="modal" id="rsvpModal">
@@ -1542,6 +1529,7 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
   import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
   import { getFirestore, collection, getDocs, addDoc, deleteDoc, doc, onSnapshot, query, orderBy, setDoc, getDoc, writeBatch, updateDoc, where, serverTimestamp, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+  import { initMedia } from "/media.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyDduauqRyaR-G2QZYok3YZRypC_8VHUffk",
@@ -1564,13 +1552,11 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
   let allGaveliers = [];
   let allMeetings = [];
   let allTickets = [];
-  let allMedia = [];
 
   let activeMeetingId = "";
   let activeAttendanceMeetingId = "";
   let editingMeetingId = null;
   let activeTicketId = null;
-  let activeMediaId = null;
   let unsubscribeMessages = null;
   let currentTicketFilter = 'active';
 
@@ -1631,6 +1617,12 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
     container.appendChild(div);
   }
 
+  const media = initMedia({
+    db,
+    getUser: () => ({ admission: currentUserAdmission, name: currentUserName, isExcom: currentUserIsExCom }),
+    onImage: (url) => window.openImageModal(url)
+  });
+
   // ==========================================
   // 1. TAB SWITCHING
   // ==========================================
@@ -1659,8 +1651,8 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
     } else if (tabName === 'media') {
       document.getElementById('view-media').style.display = 'block';
       document.getElementById('nav-media').classList.add('active');
-      loadMedia();
     }
+    media.setActive(tabName === 'media');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -1715,7 +1707,7 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
 
         loadMeetings();
         loadTickets();
-        loadMedia();
+        media.start();
 
       } catch (err) {
         console.error("Error fetching user data:", err);
@@ -2309,177 +2301,28 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
       const title = document.getElementById('mediaTitle').value.trim();
       const description = document.getElementById('mediaDescription').value.trim();
       const url = document.getElementById('mediaUrl').value.trim();
+      const thumbnailUrl = document.getElementById('mediaThumb').value.trim();
 
       if (!title || !description) {
         alert("Please fill in the title and description.");
         return;
       }
 
-      if ((type === 'pic' || type === 'video') && !url) {
-        alert("Please provide a URL for the picture or video.");
-        return;
-      }
-
+      const submit = mediaUploadForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      submit.textContent = 'Publishing…';
       try {
-        await addDoc(collection(db, "media"), {
-          type: type,
-          title: title,
-          description: description,
-          url: url,
-          authorName: currentUserName,
-          authorAdmission: currentUserAdmission,
-          timestamp: serverTimestamp(),
-          likes: [],
-          comments: []
-        });
-
+        await media.publish({ type, title, description, url, thumbnailUrl });
         closeMediaUploadModal();
-        alert("Post published successfully!");
         switchTab('media');
       } catch (err) {
         console.error("Error uploading media:", err);
-        alert("Failed to publish post.");
+        alert("Failed to publish: " + err.message);
+      } finally {
+        submit.disabled = false;
+        submit.textContent = 'Publish Post';
       }
     });
-  }
-
-  function loadMedia() {
-    const q = query(collection(db, "media"), orderBy("timestamp", "desc"));
-    onSnapshot(q, (snapshot) => {
-      allMedia = [];
-      snapshot.forEach(d => allMedia.push({ id: d.id, ...d.data() }));
-      renderMedia();
-    });
-  }
-
-  function renderMedia() {
-    const list = document.getElementById('mediaFeed');
-    if (!list) return;
-    list.innerHTML = '';
-
-    if (allMedia.length === 0) {
-      list.innerHTML = '<p style="color:var(--muted); text-align:center; padding:40px;">No media posts yet.</p>';
-      return;
-    }
-
-    allMedia.forEach(item => {
-      const date = item.timestamp ? new Date(item.timestamp.toDate()).toLocaleDateString() : 'Just now';
-      const likes = item.likes || [];
-      const comments = item.comments || [];
-      const isLiked = likes.includes(currentUserAdmission);
-
-      let mediaHtml = '';
-      if (item.type === 'pic' || (item.type === 'post' && item.url)) {
-        mediaHtml = `<div class="media-content"><img src="${item.url}" onclick="openImageModal('${item.url}')" style="cursor:pointer;"></div>`;
-      } else if (item.type === 'video' && item.url) {
-        if (item.url.includes('youtube.com') || item.url.includes('youtu.be')) {
-          mediaHtml = `<div class="media-content"><iframe src="${item.url.replace('watch?v=', 'embed/')}" frameborder="0" allowfullscreen></iframe></div>`;
-        } else {
-          mediaHtml = `<div class="media-content"><video src="${item.url}" controls></video></div>`;
-        }
-      }
-
-      const card = document.createElement('div');
-      card.className = 'media-card';
-      card.innerHTML = `
-        <div class="media-card-header">
-          <div class="media-author">
-            <strong>${item.authorName || 'ExCom'}</strong>
-            <span>${date}</span>
-          </div>
-        </div>
-        <div class="media-body">
-          <h4>${item.title}</h4>
-          <p>${item.description}</p>
-        </div>
-        ${mediaHtml}
-        <div class="media-actions">
-          <button class="media-action-btn ${isLiked ? 'liked' : ''}" onclick="toggleLike('${item.id}')">
-            <svg viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-            ${likes.length}
-          </button>
-          <button class="media-action-btn" onclick="openCommentsModal('${item.id}')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-            ${comments.length}
-          </button>
-        </div>
-      `;
-      list.appendChild(card);
-    });
-  }
-
-  window.toggleLike = async function(id) {
-    const item = allMedia.find(m => m.id === id);
-    if (!item) return;
-    const likes = item.likes || [];
-    const isLiked = likes.includes(currentUserAdmission);
-    const mediaRef = doc(db, "media", id);
-    try {
-      if (isLiked) {
-        await updateDoc(mediaRef, { likes: arrayRemove(currentUserAdmission) });
-      } else {
-        await updateDoc(mediaRef, { likes: arrayUnion(currentUserAdmission) });
-      }
-    } catch (err) {
-      console.error("Error toggling like:", err);
-    }
-  }
-
-  window.openCommentsModal = function(id) {
-    activeMediaId = id;
-    const item = allMedia.find(m => m.id === id);
-    if (!item) return;
-
-    const comments = item.comments || [];
-    const list = document.getElementById('commentsList');
-    list.innerHTML = '';
-
-    if (comments.length === 0) {
-      list.innerHTML = '<p style="color:var(--muted); text-align:center;">No comments yet.</p>';
-    } else {
-      comments.forEach(c => {
-        const div = document.createElement('div');
-        div.className = 'comment-item';
-        div.innerHTML = `<strong>${c.name}</strong><p>${c.text}</p>`;
-        list.appendChild(div);
-      });
-    }
-    document.getElementById('commentInput').value = '';
-    document.getElementById('commentsModal').classList.add('open');
-  }
-
-  window.closeCommentsModal = function() {
-    document.getElementById('commentsModal').classList.remove('open');
-  }
-
-  window.submitComment = async function() {
-    const input = document.getElementById('commentInput');
-    const text = input.value.trim();
-    if (!text || !activeMediaId) return;
-
-    input.value = '';
-
-    try {
-      const mediaRef = doc(db, "media", activeMediaId);
-      await updateDoc(mediaRef, {
-        comments: arrayUnion({
-          name: currentUserName,
-          text: text,
-          timestamp: new Date()
-        })
-      });
-      
-      // Refresh the comments list locally
-      const item = allMedia.find(m => m.id === activeMediaId);
-      if (item) {
-        item.comments = item.comments || [];
-        item.comments.push({ name: currentUserName, text: text });
-        openCommentsModal(activeMediaId);
-      }
-    } catch (err) {
-      console.error("Error sending comment:", err);
-      alert("Failed to send comment.");
-    }
   }
 
   // ==========================================
@@ -3039,9 +2882,6 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
     }
     if (e.key === 'Escape' && mediaUploadModal.classList.contains('open')) {
       closeMediaUploadModal();
-    }
-    if (e.key === 'Escape' && document.getElementById('commentsModal').classList.contains('open')) {
-      closeCommentsModal();
     }
   });
 
