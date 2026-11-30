@@ -4,6 +4,8 @@ import { collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy, updateD
          serverTimestamp, arrayUnion, arrayRemove, getDoc }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { openGlassPlayer } from "./glass-player.js";
+import { createGlassNav } from "./glass-nav.js";
+import { createInlinePlayer } from "./inline-player.js";
 
 const LOGO = 'https://cdn.phototourl.com/anon/2026-11-17-5f32addc-00d9-4b3c-b6c1-8a2fc1aecbc0.png';
 
@@ -102,13 +104,12 @@ export function initMedia({ db, getUser, onImage }) {
   const find = (id) => items.find((m) => m.id === id);
 
   // ---------- bottom navigation ----------
-  const bar = h('nav', { className: 'yt-bar', 'aria-label': 'Media sections' },
-    ...[['posts', 'Posts'], ['shorts', 'Shorts'], ['videos', 'Videos']].map(([key, label]) => {
-      const b = h('button', { type: 'button', html: icon(key), on: { click: () => show(key) } }, h('span', {}, label));
-      b.dataset.tab = key;
-      return b;
-    }));
-  view.appendChild(bar);
+  const nav = createGlassNav({
+    parent: view,
+    initial: tab,
+    tabs: [['posts', 'Posts'], ['shorts', 'Shorts'], ['videos', 'Videos']].map(([key, label]) => ({ key, label, icon: icon(key) })),
+    onSelect: (key) => show(key)
+  });
 
   function show(next) {
     tab = next;
@@ -284,18 +285,21 @@ export function initMedia({ db, getUser, onImage }) {
       // YouTube's rules: nothing may be placed over its player, and it keeps its own full screen.
       player = h('div', { className: 'yt-player' }, youtubeFrame(yt, m.title || 'Video', false));
     } else if (url) {
-      const video = h('video', { src: url, controls: true, playsInline: true, preload: 'metadata' });
-      video.setAttribute('controlslist', 'nofullscreen nodownload');
-      player = h('div', { className: 'yt-player' }, video);
-      const full = () => {
-        video.pause();
-        const opened = openGlassPlayer({
-          url, title: m.title || 'Video', description: m.description || '', startAt: video.currentTime,
-          onClose: (t) => { if (video.isConnected) video.currentTime = t; }
-        });
-        cleanups.push(opened.close);
-      };
-      tools = h('button', { type: 'button', className: 'yt-chip yt-full', html: icon('expand'), on: { click: full } }, h('span', {}, 'Full screen'));
+      const extra = Array.isArray(m.qualities) ? m.qualities.map((q) => ({ label: String(q?.label || '').slice(0, 20), url: safeUrl(q?.url) })).filter((q) => q.label && q.url) : [];
+      const inline = createInlinePlayer({
+        url, sources: extra, title: m.title || 'Video',
+        onFullscreen: (s) => {
+          s.pause();
+          const opened = openGlassPlayer({
+            url: s.url, sources: s.sources, title: m.title || 'Video', description: m.description || '',
+            startAt: s.currentTime, rate: s.playbackRate,
+            onClose: (t) => { if (inline.video.isConnected && inline.video.src) inline.video.currentTime = t; }
+          });
+          cleanups.push(opened.close);
+        }
+      });
+      cleanups.push(inline.destroy);
+      player = h('div', { className: 'yt-player' }, inline.el);
     } else {
       player = emptyState('This video link is not valid.');
     }
@@ -453,11 +457,7 @@ export function initMedia({ db, getUser, onImage }) {
   }
 
   function render(force) {
-    bar.querySelectorAll('button').forEach((b) => {
-      const on = b.dataset.tab === tab;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-current', on ? 'page' : 'false');
-    });
+    nav.setValue(tab);
     view.dataset.section = tab;
     if (!active) return;
     const next = contentSignature();
@@ -483,7 +483,7 @@ export function initMedia({ db, getUser, onImage }) {
   }
 
   // ---------- publishing ----------
-  async function publish({ type, title, description, url, thumbnailUrl }) {
+  async function publish({ type, title, description, url, thumbnailUrl, qualities = [] }) {
     const user = getUser();
     const link = safeUrl(url), thumb = safeUrl(thumbnailUrl);
     if (url && !link) throw new Error('The media link must be a full https:// address.');
@@ -496,6 +496,8 @@ export function initMedia({ db, getUser, onImage }) {
       timestamp: serverTimestamp(), likes: [], dislikes: [], comments: []
     };
     if (thumb) data.thumbnailUrl = thumb;
+    const extra = qualities.map((q) => ({ label: String(q.label).slice(0, 20), url: safeUrl(q.url) })).filter((q) => q.url);
+    if (type === 'video' && extra.length && !youtubeId(link)) data.qualities = extra;   // only written when used
     try {
       await addDoc(collection(db, 'media'), data);
     } catch (err) {
