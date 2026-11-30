@@ -162,7 +162,7 @@ const clock = (s) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 };
 
-export function openGlassPlayer({ url, title, description = '', startAt = 0, onClose }) {
+export function openGlassPlayer({ url, title, description = '', startAt = 0, rate = 1, sources = [], onClose }) {
   const previousFocus = document.activeElement;
   const root = document.createElement('div');
   root.className = 'gp';
@@ -232,8 +232,22 @@ export function openGlassPlayer({ url, title, description = '', startAt = 0, onC
   });
   video.addEventListener('loadedmetadata', () => {
     if (startAt > 0 && startAt < video.duration) video.currentTime = startAt;
+    startAt = 0;
     sync();
   });
+  video.playbackRate = rate || 1;
+  let currentUrl = url;
+  function switchQuality(next) {
+    if (next === currentUrl) return;
+    const t = video.currentTime, playing = !video.paused, r = video.playbackRate;
+    currentUrl = next;
+    video.src = next;
+    video.addEventListener('loadedmetadata', () => {
+      if (t > 0 && t < video.duration) video.currentTime = t;
+      video.playbackRate = r;
+      if (playing) video.play().catch(() => {});
+    }, { once: true });
+  }
 
   function loop() {
     if (closed) return;
@@ -316,7 +330,8 @@ export function openGlassPlayer({ url, title, description = '', startAt = 0, onC
       menuButton(r === 1 ? 'Normal' : `${r}×`, video.playbackRate === r, () => { video.playbackRate = r; }))),
     sound: () => showMenu('sound', [
       menuButton('Mute', video.muted, () => { video.muted = !video.muted; }),
-      menuButton('Loop video', video.loop, () => { video.loop = !video.loop; })
+      menuButton('Loop video', video.loop, () => { video.loop = !video.loop; }),
+      ...(sources.length > 1 ? sources.map((s) => menuButton(`Quality: ${s.label}`, s.url === currentUrl, () => switchQuality(s.url))) : [])
     ]),
     info: () => {
       const p = document.createElement('p');
