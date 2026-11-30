@@ -875,6 +875,8 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
 }
 </style>
 <link rel="stylesheet" href="/media.css">
+<link rel="stylesheet" href="/nav-mobile.css">
+<script src="/nav-mobile.js" defer></script>
 </head>
 
 <body>
@@ -912,12 +914,14 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
 
       <div class="nav-actions">
         <button class="btn btn-nav" id="logoutBtn">
-          Log out
+          <span class="hide-xs">Log out</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
           </svg>
         </button>
       </div>
+
+      <button class="nav-toggle" type="button" aria-label="Menu"><span></span><span></span></button>
     </div>
   </header>
 
@@ -1129,6 +1133,11 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
         <label>Media URL (optional for Post, required for others)</label>
         <input type="url" id="mediaUrl" placeholder="https://example.com/video.mp4" style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none;">
         <small style="color:var(--muted);">Shorts and Videos: a direct .mp4 / .webm link (gets our glass player) or a YouTube link.</small>
+      </div>
+      <div class="form-group">
+        <label>Other qualities (optional, direct video files only)</label>
+        <textarea id="mediaQualities" rows="3" placeholder="720p https://example.com/video-720.mp4&#10;480p https://example.com/video-480.mp4" style="padding: 14px 16px; border-radius: 12px; background: #023a56; border: 1px solid rgba(255,255,255,.14); color: #fff; outline: none; resize: vertical;"></textarea>
+        <small style="color:var(--muted);">One per line: a label, a space, then the link. Viewers can pick these in the player's settings.</small>
       </div>
       <div class="form-group">
         <label>Thumbnail URL (optional, for Shorts and Videos)</label>
@@ -2302,6 +2311,9 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
       const description = document.getElementById('mediaDescription').value.trim();
       const url = document.getElementById('mediaUrl').value.trim();
       const thumbnailUrl = document.getElementById('mediaThumb').value.trim();
+      const qualities = document.getElementById('mediaQualities').value.split('\n')
+        .map((line) => line.trim().match(/^(\S{1,20})\s+(https:\/\/\S+)$/)).filter(Boolean)
+        .map((m) => ({ label: m[1], url: m[2] }));
 
       if (!title || !description) {
         alert("Please fill in the title and description.");
@@ -2312,7 +2324,7 @@ footer { border-top: 1px solid rgba(255,255,255,.07); padding: 38px clamp(16px,4
       submit.disabled = true;
       submit.textContent = 'Publishing…';
       try {
-        await media.publish({ type, title, description, url, thumbnailUrl });
+        await media.publish({ type, title, description, url, thumbnailUrl, qualities });
         closeMediaUploadModal();
         switchTab('media');
       } catch (err) {
