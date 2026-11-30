@@ -343,8 +343,6 @@ footer{
 
 @media (max-width: 760px) {
   .grid-2 { grid-template-columns: 1fr; }
-  .nav-links { display: none; }
-  .btn-login { margin-left: auto; }
   .step-card { flex-direction: column; gap: 12px; padding: 24px; }
   .step-num { width: auto; }
 }
@@ -359,6 +357,8 @@ footer{
   .glow{animation:none}
 }
 </style>
+<link rel="stylesheet" href="/nav-mobile.css">
+<script src="/nav-mobile.js" defer></script>
 </head>
 
 <body>
@@ -387,8 +387,10 @@ footer{
       </nav>
 
       <a href="/" class="btn btn-login" style="text-decoration:none;">
-        Back to Home
+        <span class="hide-xs">Back to&nbsp;</span>Home
       </a>
+
+      <button class="nav-toggle" type="button" aria-label="Menu"><span></span><span></span></button>
     </div>
   </header>
 
